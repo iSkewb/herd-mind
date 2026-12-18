@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && (data.exists() || newData.child('meta/created').isNumber())",
+        ".validate": "$code.matches(/^[A-Z]{4}$/)",
+        "players": {
+          "$pid": {
+            ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 20"
+          }
+        }
+      }
+    }
+  }
+}
