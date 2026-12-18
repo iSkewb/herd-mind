@@ -76,3 +76,6 @@ summary{cursor:pointer;font-weight:800;min-height:32px}
 .herdlist li.mark{text-decoration:underline wavy;text-underline-offset:4px}
 .secret .big,.secret b{color:#f4f1ea}
 .card .row>button{flex:none}
+.dir{font:600 clamp(18px,2.6vw,24px)/1.2 Fredoka,sans-serif;color:var(--hill2);margin:6px 0 0}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
+.cols .bar{font-size:16px}

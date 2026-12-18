@@ -2,7 +2,7 @@ import { makeStore } from './store.js';
 import { PROMPTS } from './prompts.js';
 
 const FAST = new URLSearchParams(location.search).has('fast');
-const ARGUE_S = FAST ? 6 : 40, RANK_S = FAST ? 8 : 30, VOTE_S = FAST ? 8 : 45;
+const GUT_S = FAST ? 6 : 20, ARGUE_S = FAST ? 6 : 40, RANK_S = FAST ? 8 : 30, VOTE_S = FAST ? 8 : 45;
 const ROUNDS = FAST ? 3 : 5, MID_AFTER = FAST ? 0 : 2; // accusation after this round index
 const MAXD = 12, MISSION_PTS = 8, CATCH_PTS = 4, FOOL_PTS = 3, MAXP = 10;
 const BOTS = ['Mutton Mike', 'Baa-rbara', 'Woolfgang', 'Sir Shearsalot', 'Fluffernutter', 'Ramsey', 'Clover', 'Nibbles'];
@@ -44,14 +44,23 @@ const nameOf = id => players.find(p => p.id === id)?.name || G?.names?.[id] || '
 const isHost = () => G && G.hostId === me();
 const joined = () => players.some(p => p.id === me());
 const prompt = () => PROMPTS[G.prompts[G.round]];
-const items = () => prompt().slice(1);
+const items = () => prompt().slice(2);
+const gutRanks = () => Object.entries(pub?.gut?.['r' + G.round] || {}).map(([uid, order]) => ({ uid, order: arr(order) }));
 const roundRanks = () => Object.entries(pub?.ranks?.['r' + G.round] || {}).map(([uid, order]) => ({ uid, order: arr(order) }));
 const phaseVotes = () => Object.entries(pub?.votes?.[G.vtype || 'final'] || {}).map(([uid, target]) => ({ uid, target }));
 const left = () => Math.max(0, Math.ceil(((G?.deadline || 0) - S.now()) / 1000));
 const HS = () => (hostSec && G && hostSec.gid === G.gid) ? hostSec : null;
-const myMission = () => (mySec && G && mySec.gid === G.gid && mySec.blk) ? arr(mySec.missions)[G.round] : null;
+const myMission = () => (mySec && G && mySec.gid === G.gid && mySec.blk) ? mySec.m?.['r' + G.round] || null : null;
 const amBlack = () => !!(mySec && G && mySec.gid === G.gid && mySec.blk);
-const missionText = (m, past) => m ? `${past ? 'push' : 'Push'} <b>${esc(m.item)}</b> ${m.type === 'top' ? "into the herd's top 2" : "down to the herd's bottom 2"}` : '';
+const missionText = m => m ? `move <b>${esc(m.item)}</b> ${m.dir === 'up' ? 'up' : 'down'} from #${m.from + 1} to #${m.from + 1 + (m.dir === 'up' ? -2 : 2)} or ${m.dir === 'up' ? 'higher' : 'lower'}` : '';
+// The herd ranking: average position of everyone except the black sheep
+function herdOf(rows, its, blk) {
+  const sub = rows.filter(r => r.uid !== blk && r.order.length === its.length);
+  if (!sub.length) return null;
+  const avg = {}; its.forEach((it, i) => { avg[it] = sub.reduce((s, r) => s + r.order.indexOf(it), 0) / sub.length + i * 1e-6; });
+  return its.slice().sort((a, b) => avg[a] - avg[b]);
+}
+const dist = (order, herd) => herd.reduce((s, it, i) => s + Math.abs(order.indexOf(it) - i), 0);
 let wq = Promise.resolve();
 function hostWrite(updates) { wq = wq.then(() => S.update(`rooms/${code}`, updates)).catch(e => { errMsg = 'Could not save: ' + (e?.message || e); render(); }); return wq; }
 const setGame = g => hostWrite({ 'pub/game': g });
@@ -98,38 +107,49 @@ async function startGame() {
   if (players.length < 3) return;
   const ids = players.map(p => p.id), blk = ids[Math.floor(Math.random() * ids.length)];
   const prompts = shuffle(PROMPTS.map((_, i) => i)).slice(0, ROUNDS);
-  const missions = prompts.map(pi => { const its = PROMPTS[pi].slice(1); return { item: its[Math.floor(Math.random() * its.length)], type: Math.random() < .5 ? 'top' : 'bottom' }; });
   const gid = Math.random().toString(36).slice(2, 8);
-  const sec = {}; ids.forEach(id => { sec[id] = id === blk ? { gid, blk: true, missions } : { gid, blk: false }; });
+  const sec = {}; ids.forEach(id => { sec[id] = { gid, blk: id === blk }; });
   await hostWrite({
-    'pub/ranks': null, 'pub/votes': null, sec, hs: { [me()]: { gid, blk, missions, scores: {} } },
-    'pub/game': { gid, phase: 'argue', hostId: me(), round: 0, rounds: ROUNDS, prompts, deadline: S.now() + ARGUE_S * 1000, names: Object.fromEntries(players.map(p => [p.id, p.name])) },
+    'pub/gut': null, 'pub/ranks': null, 'pub/votes': null, sec, hs: { [me()]: { gid, blk, scores: {} } },
+    'pub/game': { gid, phase: 'gut', hostId: me(), round: 0, rounds: ROUNDS, prompts, deadline: S.now() + GUT_S * 1000, names: Object.fromEntries(players.map(p => [p.id, p.name])) },
+  });
+}
+function doArgue() {
+  const H = HS(); if (!H) return;
+  const its = items(), gut = herdOf(gutRanks(), its, H.blk) || its.slice();
+  const item = its[Math.floor(Math.random() * its.length)], from = gut.indexOf(item);
+  const dir = from < 2 ? 'down' : from > 2 ? 'up' : (Math.random() < .5 ? 'up' : 'down');
+  const m = { item, dir, from };
+  return hostWrite({
+    [`sec/${H.blk}/m/r${G.round}`]: m,
+    [`hs/${me()}/r${G.round}`]: { gut, m },
+    'pub/game': { ...G, phase: 'argue', deadline: S.now() + ARGUE_S * 1000 },
   });
 }
 const toRank = () => setGame({ ...G, phase: 'rank', deadline: S.now() + RANK_S * 1000 });
 function doReveal() {
-  const H = HS(); if (!H) return;
-  const its = items(), sub = roundRanks().filter(r => r.order.length === its.length);
-  const avg = {};
-  its.forEach(it => { const ps = sub.map(r => r.order.indexOf(it)); avg[it] = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : 2; });
-  const herd = its.slice().sort((a, b) => avg[a] - avg[b]);
-  const m = arr(H.missions)[G.round], pos = herd.indexOf(m.item), ok = m.type === 'top' ? pos <= 1 : pos >= 3;
+  const H = HS(), RD = H?.['r' + G.round]; if (!H || !RD) return;
+  const its = items(), gut = arr(RD.gut), m = RD.m;
+  const rows = roundRanks().filter(r => r.order.length === its.length);
+  const fin = herdOf(rows, its, H.blk) || gut;
+  const to = fin.indexOf(m.item), ok = m.dir === 'up' ? to <= m.from - 2 : to >= m.from + 2;
   const scores = { ...(H.scores || {}) }, upd = {};
-  sub.forEach(r => {
-    const d = its.reduce((s, it) => s + Math.abs(r.order.indexOf(it) - herd.indexOf(it)), 0);
-    const pts = r.uid === H.blk ? (ok ? MISSION_PTS : 0) : MAXD - d;
+  rows.forEach(r => {
+    if (r.uid === H.blk) return;
+    const d = dist(r.order, gut), pts = MAXD - d;
     scores[r.uid] = (scores[r.uid] || 0) + pts;
     upd[`sec/${r.uid}/res/r${G.round}`] = { pts, d };
   });
-  if (!sub.some(r => r.uid === H.blk) && ok) { scores[H.blk] = (scores[H.blk] || 0) + MISSION_PTS; }
-  const R = { p: prompt()[0], herd, mission: m, ok, n: sub.length };
+  if (ok) scores[H.blk] = (scores[H.blk] || 0) + MISSION_PTS;
+  upd[`sec/${H.blk}/res/r${G.round}`] = { pts: ok ? MISSION_PTS : 0, d: -1 };
+  const R = { p: prompt()[0], dir: prompt()[1], gut, fin, mission: m, to, ok, n: rows.length };
   upd[`hs/${me()}/scores`] = scores;
   upd['pub/game'] = { ...G, phase: 'reveal', reveal: R, history: [...arr(G.history), R] };
   return hostWrite(upd);
 }
 function afterReveal() {
   if (G.round === MID_AFTER && !G.midDone) return setGame({ ...G, phase: 'vote', vtype: 'mid', deadline: S.now() + VOTE_S * 1000, reveal: null });
-  if (G.round + 1 < G.rounds) return setGame({ ...G, phase: 'argue', round: G.round + 1, deadline: S.now() + ARGUE_S * 1000, reveal: null, accuse: null });
+  if (G.round + 1 < G.rounds) return setGame({ ...G, phase: 'gut', round: G.round + 1, deadline: S.now() + GUT_S * 1000, reveal: null, accuse: null });
   return setGame({ ...G, phase: 'vote', vtype: 'final', deadline: S.now() + VOTE_S * 1000, reveal: null });
 }
 function doVote() {
@@ -148,14 +168,14 @@ function doVote() {
   const accuse = { top, caught, tally, voters: vs.length, vtype: G.vtype };
   const upd = { [`hs/${me()}/scores`]: scores };
   if (caught || G.vtype === 'final') {
-    upd['pub/game'] = { ...G, phase: 'final', accuse, final: { blk: H.blk, caught, when: G.vtype, scores, missions: H.missions } };
+    upd['pub/game'] = { ...G, phase: 'final', accuse, final: { blk: H.blk, caught, when: G.vtype, scores } };
   } else {
     upd['pub/game'] = { ...G, phase: 'midres', accuse, midDone: true };
   }
   return hostWrite(upd);
 }
 const continueAfterMid = () => G.round + 1 < G.rounds
-  ? setGame({ ...G, phase: 'argue', round: G.round + 1, deadline: S.now() + ARGUE_S * 1000, accuse: null })
+  ? setGame({ ...G, phase: 'gut', round: G.round + 1, deadline: S.now() + GUT_S * 1000, accuse: null })
   : setGame({ ...G, phase: 'vote', vtype: 'final', deadline: S.now() + VOTE_S * 1000, accuse: null });
 
 /* ---------- computer players: for testing only, run on the host ---------- */
@@ -163,22 +183,24 @@ async function addBot() {
   const used = players.map(p => p.name), name = BOTS.find(n => !used.includes(n)) || ('Bot ' + (players.length + 1));
   await S.set(RP('pub/players/bot' + Math.random().toString(36).slice(2, 8)), { name, joined: S.now(), bot: true });
 }
-function botOrder(id) {
+function botOrder(id, phase) {
   const H = HS(), its = items();
-  const base = its.slice().sort((a, b) => (its.indexOf(a) + rnd(id + a + G.round) * 2.5) - (its.indexOf(b) + rnd(id + b + G.round) * 2.5));
-  if (H && id === H.blk) { const m = arr(H.missions)[G.round]; const rest = base.filter(x => x !== m.item); return m.type === 'top' ? [m.item, ...rest] : [...rest, m.item]; }
+  const base = its.slice().sort((a, b) => (its.indexOf(a) + rnd(id + a + G.gid) * 2.5) - (its.indexOf(b) + rnd(id + b + G.gid) * 2.5));
+  const m = H?.['r' + G.round]?.m;
+  if (phase === 'rank' && H && id === H.blk && m) { const rest = base.filter(x => x !== m.item), t = Math.max(0, Math.min(4, m.from + (m.dir === 'up' ? -2 : 2))); rest.splice(t, 0, m.item); return rest; }
   return base;
 }
 function botTick() {
   const bots = players.filter(p => p.bot); if (!bots.length || !HS()) return;
-  const el = S.now() - (G.deadline - (G.phase === 'rank' ? RANK_S : VOTE_S) * 1000);
+  const len = { gut: GUT_S, rank: RANK_S, vote: VOTE_S }[G.phase];
+  const el = S.now() - (G.deadline - len * 1000);
   bots.forEach(b => {
-    const wait = (FAST ? 1000 : 4000) + rnd(b.id + G.round + G.phase) * (FAST ? 2500 : 10000);
+    const wait = (FAST ? 800 : 3000) + rnd(b.id + G.round + G.phase) * (FAST ? 2000 : 8000);
     if (el < wait) return;
-    if (G.phase === 'rank') {
-      const key = G.gid + 'r' + G.round + b.id;
-      if (roundRanks().some(r => r.uid === b.id) || sentBot.has(key)) return;
-      sentBot.add(key); S.set(RP(`pub/ranks/r${G.round}/${b.id}`), botOrder(b.id)).catch(() => sentBot.delete(key));
+    if (G.phase === 'gut' || G.phase === 'rank') {
+      const key = G.gid + G.phase + G.round + b.id, list = G.phase === 'gut' ? gutRanks() : roundRanks();
+      if (list.some(r => r.uid === b.id) || sentBot.has(key)) return;
+      sentBot.add(key); S.set(RP(`pub/${G.phase === 'gut' ? 'gut' : 'ranks'}/r${G.round}/${b.id}`), botOrder(b.id, G.phase)).catch(() => sentBot.delete(key));
     } else if (G.phase === 'vote') {
       const key = G.gid + G.vtype + b.id, others = players.filter(p => p.id !== b.id);
       if (!others.length || phaseVotes().some(v => v.uid === b.id) || sentBot.has(key)) return;
@@ -188,8 +210,11 @@ function botTick() {
 }
 function hostTick() {
   if (!G || !isHost() || !S) return;
-  if (G.phase === 'rank' || G.phase === 'vote') botTick();
-  if (G.phase === 'argue' && S.now() > G.deadline + 500) advance('ar' + G.gid + G.round, toRank);
+  if (G.phase === 'gut' || G.phase === 'rank' || G.phase === 'vote') botTick();
+  if (G.phase === 'gut') {
+    const sub = gutRanks(), all = players.length > 0 && players.every(p => sub.some(r => r.uid === p.id));
+    if ((all || S.now() > G.deadline + 1500) && HS()) advance('gt' + G.gid + G.round, doArgue);
+  } else if (G.phase === 'argue' && S.now() > G.deadline + 500) advance('ar' + G.gid + G.round, toRank);
   else if (G.phase === 'rank') {
     const sub = roundRanks(), all = players.length > 0 && players.every(p => sub.some(r => r.uid === p.id));
     if ((all || S.now() > G.deadline + 1500) && HS()) advance('rv' + G.gid + G.round, doReveal);
@@ -210,16 +235,18 @@ function roleCard() {
   if (tv || !joined()) return '';
   const blk = amBlack(), m = myMission();
   const inner = !showRole ? 'Your secret role'
-    : blk ? `<b>You are the black sheep.</b> Your mission this round: ${missionText(m, true)}. Talk people into it without getting caught.`
-      : `<b>You are part of the herd.</b> Match the group, and watch for anyone pushing one item too hard.`;
+    : blk ? (m ? `<b>You are the black sheep.</b> The herd's gut put <b>${esc(m.item)}</b> at #${m.from + 1}. Your mission: ${missionText(m)} in their final ranking. Talk them into it without getting caught.`
+      : `<b>You are the black sheep.</b> Rank honestly for now. Your mission arrives when the arguing starts.`)
+      : `<b>You are part of the herd.</b> Work out the group's honest taste, and watch for anyone dragging one item up or down.`;
   return `<div class="card ${showRole && blk ? 'secret' : ''}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span>${inner}</span><button id="role">${showRole ? 'Hide' : 'Reveal'}</button></div></div>`;
 }
+const rankList = (list, mark) => `<ol class="herdlist">${arr(list).map(it => `<li class="${it === mark ? 'mark' : ''}">${esc(it)}</li>`).join('')}</ol>`;
 function recap() {
   const h = arr(G.history);
   if (!h.length) return '';
-  return `<div class="card"><h3>Round by round</h3><p class="note">What the herd decided, and what the black sheep was after.</p>${h.map((R, i) => `<details><summary>Round ${i + 1}: ${esc(R.p)} <span class="note">${R.ok ? '· mission worked' : '· mission failed'}</span></summary>
-    <ol class="herdlist">${arr(R.herd).map(it => `<li class="${it === R.mission?.item ? 'mark' : ''}">${esc(it)}</li>`).join('')}</ol>
-    <p class="note">Black sheep's mission: ${missionText(R.mission, true)}.</p></details>`).join('')}</div>`;
+  return `<div class="card"><h3>Round by round</h3><p class="note">The herd's honest gut ranking, where the arguing moved it, and what the black sheep was after.</p>${h.map((R, i) => `<details><summary>Round ${i + 1}: ${esc(R.p)} <span class="note">${R.ok ? '· mission worked' : '· mission failed'}</span></summary>
+    <div class="cols"><div><p class="note">Gut</p>${rankList(R.gut, R.mission?.item)}</div><div><p class="note">After arguing</p>${rankList(R.fin, R.mission?.item)}</div></div>
+    <p class="note">Mission: ${missionText(R.mission)}.</p></details>`).join('')}</div>`;
 }
 function landing() {
   const nm = ls.get('hm_name') || '', pre = new URLSearchParams(location.search).get('room') || '';
@@ -234,9 +261,10 @@ function landing() {
   </div>${howTo()}</div>`;
 }
 const howTo = () => `<div class="card"><h3>How to play</h3>
-    <p><b>Argue.</b> Each round shows five things. Talk it out: what will the group rank highest?</p>
-    <p><b>Rank.</b> Secretly rank them on your phone. You score for matching the herd's average.</p>
-    <p><b>Watch out.</b> One player is the <b>black sheep</b> with a secret mission, like pushing Pineapple into the top 2. They score if the herd goes along.</p>
+    <p><b>Gut check.</b> Each round shows five things to rank, like "Pizza toppings, best to worst." Rank them honestly on your phone. Nobody sees it.</p>
+    <p><b>Argue.</b> Talk it out. What does this group really think?</p>
+    <p><b>Final rank.</b> Rank again, guessing the herd's honest gut ranking. The closer you get, the more you score.</p>
+    <p><b>The black sheep</b> doesn't count toward the herd. It gets a secret mission, like dragging Pineapple from #2 down to #4, and scores if it talks the herd into it.</p>
     <p><b>Accuse.</b> After round ${MID_AFTER + 1}, the flock can accuse someone. Catch the black sheep and the game ends. There's a final vote after round ${ROUNDS}.</p></div>`;
 function joinCard() {
   if (tv || joined()) return '';
@@ -256,43 +284,53 @@ function lobby() {
     <div style="margin-top:16px">${ctl}</div></div>
     <div class="stackc ctl">${joinCard()}<div class="card"><h3>Invite</h3><p class="note" style="word-break:break-all">${esc(url)}</p><button id="copy">Copy invite link</button>${note ? `<p class="note">${esc(note)}</p>` : ''}</div>${howTo()}</div></div>`;
 }
+const promptHead = (pre) => `<div>${pill()}<h2 class="prompt" style="margin-top:10px">${pre || ''}${esc(prompt()[0])}</h2><p class="dir">${esc(prompt()[1])}</p></div>`;
+const staticItems = () => `<div class="items">${items().map(it => `<button disabled style="opacity:1">${esc(it)}</button>`).join('')}</div>`;
 function argueView() {
-  const its = items();
-  const ctl = isHost() ? `<button class="go" id="torank">Everyone ready? Start ranking</button>` : '';
+  const ctl = isHost() ? `<button class="go" id="torank">Everyone ready? Start final ranking</button>` : '';
   return `<div class="grid"><div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start">
-    <div>${pill()}<h2 class="prompt" style="margin-top:10px">${esc(prompt()[0])}</h2><p class="sub">Argue it out loud. Which comes first for this group?</p></div>${timerHtml()}</div>
-    <div class="items">${its.map(it => `<button disabled style="opacity:1">${esc(it)}</button>`).join('')}</div>
+    ${promptHead()}${timerHtml()}</div>
+    <p class="sub" style="margin-top:8px">Argue it out loud. What does this group honestly think?</p>
+    ${staticItems()}
     <div style="margin-top:16px">${ctl}</div></div>
-    <div class="stackc ctl">${roleCard() || joinCard()}${!tv && joined() ? `<div class="card"><h3>Make your case</h3><p class="note">Ranking opens when the timer runs out. Listen for anyone pushing too hard.</p></div>` : ''}</div></div>`;
+    <div class="stackc ctl">${roleCard() || joinCard()}${!tv && joined() && !amBlack() ? `<div class="card"><h3>Make your case</h3><p class="note">In the final ranking you score for matching the herd's honest gut ranking. Someone in here is trying to drag one item up or down.</p></div>` : ''}</div></div>`;
+}
+function pickerCard(title, hint, mine) {
+  const its = items();
+  return `<div class="card"><h3>${title}</h3><p class="note">${hint} Tap in order. Tap again to undo.</p>
+    <div class="items">${its.map(it => { const n = pick.indexOf(it); return `<button data-it="${esc(it)}" class="${n >= 0 ? 'on' : ''}"><span class="num">${n >= 0 ? n + 1 : ''}</span>${esc(it)}</button>`; }).join('')}</div>
+    <div class="row" style="margin-top:14px"><button class="go" id="send" ${pick.length < its.length || sending ? 'disabled' : ''}>${mine ? 'Update' : 'Lock it in'}</button>${pick.length ? '<button id="clr">Clear</button>' : ''}</div>
+    ${mine ? '<p class="note">Locked in. You can change it until time runs out.</p>' : ''}</div>`;
 }
 function rankView() {
-  const its = items(), sub = roundRanks(), mine = sub.find(r => r.uid === me());
-  const key = G.gid + G.round; if (pickKey !== key) { pickKey = key; pick = mine ? mine.order.slice() : []; }
+  const gutPhase = G.phase === 'gut', sub = gutPhase ? gutRanks() : roundRanks(), mine = sub.find(r => r.uid === me());
+  const key = G.gid + G.round + G.phase;
+  if (pickKey !== key) { pickKey = key; pick = mine ? mine.order.slice() : (!gutPhase ? (gutRanks().find(r => r.uid === me())?.order.slice() || []) : []); }
   let phone = '';
   if (!tv && joined()) {
-    phone = `${roleCard()}<div class="card"><h3>Rank them, top to bottom</h3><p class="note">Tap in order. Tap again to undo.</p>
-    <div class="items">${its.map(it => { const n = pick.indexOf(it); return `<button data-it="${esc(it)}" class="${n >= 0 ? 'on' : ''}"><span class="num">${n >= 0 ? n + 1 : ''}</span>${esc(it)}</button>`; }).join('')}</div>
-    <div class="row" style="margin-top:14px"><button class="go" id="send" ${pick.length < its.length || sending ? 'disabled' : ''}>${mine ? 'Update ranking' : 'Lock it in'}</button>${pick.length ? '<button id="clr">Clear</button>' : ''}</div>
-    ${mine ? '<p class="note">Locked in. You can change it until time runs out.</p>' : ''}</div>`;
+    phone = roleCard() + (gutPhase
+      ? pickerCard(`Gut check: ${esc(prompt()[1].toLowerCase())}`, 'Your honest opinion. Nobody sees it.', mine)
+      : pickerCard('Final ranking', amBlack() ? "Doesn't count toward the herd. Rank so you blend in." : "Guess the herd's honest gut ranking. Started from yours.", mine));
   }
   return `<div class="grid"><div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start">
-    <div>${pill()}<h2 class="prompt" style="margin-top:10px">Rank: ${esc(prompt()[0])}</h2></div>${timerHtml()}</div>
-    ${tv || !joined() ? `<div class="items">${its.map(it => `<button disabled style="opacity:1">${esc(it)}</button>`).join('')}</div>` : ''}
-    <p class="sub" style="margin-top:14px">Locked in: ${sub.length} of ${players.length}</p>${flock(players, sub.map(r => r.uid))}</div>
+    ${promptHead(gutPhase ? 'Gut check: ' : 'Final ranking: ')}${timerHtml()}</div>
+    ${tv || !joined() ? staticItems() : ''}
+    <p class="sub" style="margin-top:14px">${gutPhase ? 'Rank honestly. No talking yet.' : 'Guess what the herd honestly thinks.'} Locked in: ${sub.length} of ${players.length}</p>${flock(players, sub.map(r => r.uid))}</div>
     <div class="stackc ctl">${phone || joinCard()}</div></div>`;
 }
 function revealView() {
-  const R = G.reveal || {};
+  const R = G.reveal || {}, m = R.mission;
   const res = mySec?.gid === G.gid ? mySec?.res?.['r' + G.round] : null;
   let mine = '';
-  if (!tv && res) mine = `<div class="card"><h3>Your round (only you see this)</h3><p class="big" style="font-size:40px;margin-top:8px">+${res.pts}</p><p class="note">${amBlack() ? (R.ok ? 'Mission accomplished.' : 'Mission failed.') : `You were ${res.d} ${res.d === 1 ? 'step' : 'steps'} from the herd.`}</p></div>`;
-  else if (!tv && joined()) mine = `<div class="card"><p>You didn't lock in this round.</p></div>`;
+  if (!tv && res) mine = `<div class="card"><h3>Your round (only you see this)</h3><p class="big" style="font-size:40px;margin-top:8px">+${res.pts}</p><p class="note">${amBlack() ? (R.ok ? 'Mission accomplished.' : 'Mission failed.') : `Your final ranking was ${res.d} ${res.d === 1 ? 'step' : 'steps'} from the herd's gut.`}</p></div>`;
+  else if (!tv && joined()) mine = `<div class="card"><p>You didn't lock in a final ranking this round.</p></div>`;
   const nextLabel = G.round === MID_AFTER && !G.midDone ? 'Time to accuse' : G.round + 1 < G.rounds ? 'Next round' : 'Final vote';
   const ctl = isHost() ? `<button class="go" id="next">${nextLabel}</button>` : `<p class="sub">Waiting for the host…</p>`;
+  const bars = (list) => `<div class="bars">${arr(list).map((it, i) => `<div class="bar"><span class="big">${i + 1}</span><span class="${it === m?.item ? 'mark' : ''}">${esc(it)}</span></div>`).join('')}</div>`;
   return `<div class="grid"><div class="stackc"><div class="card">${pill()}
-    <h2 class="prompt" style="margin-top:10px">The herd ranked ${esc((R.p || '').toLowerCase())}</h2>
-    <div class="bars">${arr(R.herd).map((it, i) => `<div class="bar"><span class="big">${i + 1}</span><span class="${it === R.mission?.item ? 'mark' : ''}" style="width:${100 - i * 12}%">${esc(it)}</span></div>`).join('')}</div>
-    <div class="card ${R.ok ? 'secret' : ''}" style="margin-top:16px"><p>The black sheep was trying to ${missionText(R.mission, true)}.</p><p class="big" style="font-size:26px;margin-top:6px">${R.ok ? 'It worked. Who talked you into that?' : 'It failed. The herd held firm.'}</p></div>
+    <h2 class="prompt" style="margin-top:10px">${esc(R.p || '')}</h2><p class="dir">${esc(R.dir || '')}</p>
+    <div class="cols"><div><h3>Honest gut</h3>${bars(R.gut)}</div><div><h3>After arguing</h3>${bars(R.fin)}</div></div>
+    <div class="card ${R.ok ? 'secret' : ''}" style="margin-top:16px"><p>The black sheep's mission: ${missionText(m)}. It ended at #${(R.to ?? 0) + 1}.</p><p class="big" style="font-size:26px;margin-top:6px">${R.ok ? 'It worked. Who talked you into that?' : 'It failed. The herd held firm.'}</p></div>
     <div style="margin-top:18px">${ctl}</div></div></div>
     <div class="stackc ctl">${mine}</div></div>`;
 }
@@ -329,7 +367,7 @@ function finalView() {
     <p style="margin-top:12px">${how} ${A.tally?.[c] || 0} of ${A.voters || 0} votes found them.</p>
     <div style="margin-top:16px">${ctl}</div></div>${recap()}</div>
     <div class="card"><h3>Final scores</h3><div class="score">${board.map((b, i) => `<div class="${b.id === c ? 'blk' : ''}"><span>${i + 1}. ${esc(nameOf(b.id))}${b.id === me() ? ' (you)' : ''}</span><span>${b.s}</span></div>`).join('')}</div>
-    <p class="note" style="margin-top:12px">Herd: up to ${MAXD} per round for matching. Black sheep: ${MISSION_PTS} per mission. Votes: +${CATCH_PTS} per catch, +${FOOL_PTS} per dodge.</p></div></div>`;
+    <p class="note" style="margin-top:12px">Herd: up to ${MAXD} per round for guessing the herd's gut ranking. Black sheep: ${MISSION_PTS} per mission. Votes: +${CATCH_PTS} per catch, +${FOOL_PTS} per dodge.</p></div></div>`;
 }
 function render() {
   const keep = {}; document.querySelectorAll('#app input[id]').forEach(i => keep[i.id] = i.value);
@@ -344,7 +382,7 @@ function render() {
   else if (!pub) h += `<div class="card"><h3>Room ${esc(code)} isn't here anymore</h3><button id="exit">Back</button></div>`;
   else if (!inGame) h += lobby();
   else if (G.phase === 'argue') h += argueView();
-  else if (G.phase === 'rank') h += rankView();
+  else if (G.phase === 'gut' || G.phase === 'rank') h += rankView();
   else if (G.phase === 'reveal') h += revealView();
   else if (G.phase === 'vote') h += voteView();
   else if (G.phase === 'midres') h += midresView();
@@ -377,14 +415,14 @@ document.addEventListener('click', async e => {
     if (b.id === 'claim') return await setGame({ ...(G || {}), phase: G?.phase || 'lobby', hostId: me() });
     if (b.id === 'addbot') { b.disabled = true; return await addBot(); }
     if (b.id === 'start' || b.id === 'again') { b.disabled = true; return await startGame(); }
-    if (b.id === 'tolobby') return await hostWrite({ 'pub/game': { phase: 'lobby', hostId: me() }, 'pub/ranks': null, 'pub/votes': null, sec: null, hs: null });
+    if (b.id === 'tolobby') return await hostWrite({ 'pub/game': { phase: 'lobby', hostId: me() }, 'pub/gut': null, 'pub/ranks': null, 'pub/votes': null, sec: null, hs: null });
     if (b.id === 'torank') { b.disabled = true; return advance('ar' + G.gid + G.round, toRank); }
     if (b.id === 'next') { b.disabled = true; return await afterReveal(); }
     if (b.id === 'cont') { b.disabled = true; return await continueAfterMid(); }
     if (b.id === 'role') { showRole = !showRole; return render(); }
     if (b.dataset.it) { const it = b.dataset.it, i = pick.indexOf(it); if (i >= 0) pick.splice(i, 1); else pick.push(it); return render(); }
     if (b.id === 'clr') { pick = []; return render(); }
-    if (b.id === 'send') { sending = true; render(); try { await S.set(RP(`pub/ranks/r${G.round}/${me()}`), pick.slice()); } finally { sending = false; render(); } return; }
+    if (b.id === 'send') { sending = true; render(); try { await S.set(RP(`pub/${G.phase === 'gut' ? 'gut' : 'ranks'}/r${G.round}/${me()}`), pick.slice()); } finally { sending = false; render(); } return; }
     if (b.dataset.vote) return await S.set(RP(`pub/votes/${G.vtype}/${me()}`), b.dataset.vote);
   } catch (x) { errMsg = 'Something went wrong: ' + (x?.message || x); render(); }
 });

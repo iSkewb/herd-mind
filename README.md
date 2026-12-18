@@ -15,7 +15,16 @@ Computer players run on the host device, so keep that screen open during the gam
 
 ## Rules
 
-Each round: **argue** out loud (40 s), **rank** secretly on your phone (30 s), then see the **herd ranking** and whether the black sheep's secret mission worked. Individual rankings and scores stay hidden until the end. After round 3 the flock can accuse someone: catch the black sheep and the game ends early. A final vote follows round 5.
+Each round has five things to rank in a stated direction, like "Pizza toppings: best to worst."
+
+1. **Gut check (20 s).** Everyone ranks honestly on their phone. Nobody sees it.
+2. **Argue (40 s).** Talk it out loud: what does this group honestly think?
+3. **Final rank (30 s).** Rank again, guessing the herd's honest gut ranking. You score up to 12 for getting close.
+4. **Reveal.** The TV shows the herd's gut ranking, the ranking after arguing, and the black sheep's mission.
+
+The **black sheep** doesn't count toward the herd. After the gut check it gets a secret mission, like "move Pineapple from #2 down to #4 or lower," and scores 8 if the herd's final ranking moves that far. Individual rankings and scores stay hidden until the end.
+
+After round 3 the flock can accuse someone: catch the black sheep and the game ends early. A final vote follows round 5. Each vote on the black sheep is +4; each vote it dodges is +3 for it.
 
 Test bots are for trying the game alone; they don't argue.
 
@@ -43,4 +52,4 @@ A game sends only tiny bits of text (names, rankings, votes), so normal game nig
 Until `config.js` is filled in, the site runs in **test mode**: open it in several tabs of one browser, and each tab is a different player. Add `?fast` to the address for short timers and two rounds.
 
 ## Adding prompts
-Edit [`prompts.js`](prompts.js). Each line is a category followed by exactly five items.
+Edit [`prompts.js`](prompts.js). Each line is a category, a direction (what #1 means), then exactly five items.
