@@ -1,10 +1,11 @@
 // A tiny data layer: Firebase Realtime Database online, or a local
 // BroadcastChannel store for testing in one browser (?local or no config).
-import { firebaseConfig } from './config.js';
+let firebaseConfig = {};
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 export async function makeStore() {
+  firebaseConfig = (await import('./config.js?v=' + Date.now())).firebaseConfig;
   const forceLocal = new URLSearchParams(location.search).has('local');
   const configured = firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('PASTE') && firebaseConfig.databaseURL;
   return (forceLocal || !configured) ? localStore() : firebaseStore();
