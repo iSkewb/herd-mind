@@ -2,14 +2,19 @@
   "rules": {
     "rooms": {
       "$code": {
-        ".read": "auth != null",
         ".write": "auth != null && (data.exists() || newData.child('meta/created').isNumber())",
         ".validate": "$code.matches(/^[A-Z]{4}$/)",
-        "players": {
-          "$pid": {
-            ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 20"
+        "meta": { ".read": "auth != null" },
+        "pub": {
+          ".read": "auth != null",
+          "players": {
+            "$pid": {
+              ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 20"
+            }
           }
-        }
+        },
+        "sec": { "$uid": { ".read": "auth != null && auth.uid === $uid" } },
+        "hs": { "$uid": { ".read": "auth != null && auth.uid === $uid" } }
       }
     }
   }

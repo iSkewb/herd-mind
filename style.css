@@ -71,3 +71,8 @@ summary{cursor:pointer;font-weight:800;min-height:32px}
 .banner{background:var(--sun);color:var(--sunink);font-weight:700;padding:8px 14px;border-radius:12px;margin-bottom:14px}
 @media(prefers-reduced-motion:no-preference){.bob{animation:bob 2.4s ease-in-out infinite}.bob:nth-child(2n){animation-delay:-1.2s}@keyframes bob{50%{transform:translateY(-3px)}}}
 @media(max-width:760px){.ctl{order:-1}}
+.bar span.mark{outline:3px dashed var(--black);outline-offset:-3px}
+.herdlist{margin:8px 0;padding-left:1.4em;font-weight:700}
+.herdlist li.mark{text-decoration:underline wavy;text-underline-offset:4px}
+.secret .big,.secret b{color:#f4f1ea}
+.card .row>button{flex:none}

@@ -13,6 +13,12 @@ Play it at **https://iskewb.github.io/herd-mind/**
 
 Computer players run on the host device, so keep that screen open during the game.
 
+## Rules
+
+Each round: **argue** out loud (40 s), **rank** secretly on your phone (30 s), then see the **herd ranking** and whether the black sheep's secret mission worked. Individual rankings and scores stay hidden until the end. After round 3 the flock can accuse someone: catch the black sheep and the game ends early. A final vote follows round 5.
+
+Test bots are for trying the game alone; they don't argue.
+
 ## One-time Firebase setup (free)
 
 The game uses Firebase Realtime Database to keep everyone's phone in sync. This setup stays on the free **Spark** plan, which needs no credit card and can't bill you. If a limit were ever reached, the game would just pause until the next day or month. **Never click "Upgrade" to the Blaze plan.**
