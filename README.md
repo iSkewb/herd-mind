@@ -18,11 +18,11 @@ Computer players run on the host device, so keep that screen open during the gam
 Each round has five things to rank in a stated direction, like "Pizza toppings: best to worst."
 
 1. **Gut check (20 s).** Everyone ranks honestly on their phone. Nobody sees it.
-2. **Argue (40 s).** Talk it out loud: what does this group honestly think?
+2. **Argue (40 s).** Talk it out loud: what does this group honestly think? No reading out your whole ranking. Share opinions and make your case, but don't recite your list.
 3. **Final rank (30 s).** Rank again, guessing the herd's honest gut ranking. You score up to 12 for getting close.
 4. **Reveal.** The TV shows the herd's gut ranking, the ranking after arguing, and the black sheep's mission.
 
-The **black sheep** doesn't count toward the herd. After the gut check it gets a secret mission, like "move Pineapple from #2 down to #4 or lower," and scores 8 if the herd's final ranking moves that far. Individual rankings and scores stay hidden until the end.
+The **black sheep** doesn't count toward the herd. After the gut check it gets a secret mission, like "move Pineapple from #2 down to #4 or lower," and scores 8 if the herd's final ranking moves that far. With 5 or more players the mission is only one spot (for example #2 down to #3 or lower). Individual rankings and scores stay hidden until the end.
 
 After round 3 the flock can accuse someone: catch the black sheep and the game ends early. A final vote follows round 5. Each vote on the black sheep is +4; each vote it dodges is +3 for it.
 

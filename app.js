@@ -52,7 +52,7 @@ const left = () => Math.max(0, Math.ceil(((G?.deadline || 0) - S.now()) / 1000))
 const HS = () => (hostSec && G && hostSec.gid === G.gid) ? hostSec : null;
 const myMission = () => (mySec && G && mySec.gid === G.gid && mySec.blk) ? mySec.m?.['r' + G.round] || null : null;
 const amBlack = () => !!(mySec && G && mySec.gid === G.gid && mySec.blk);
-const missionText = m => m ? `move <b>${esc(m.item)}</b> ${m.dir === 'up' ? 'up' : 'down'} from #${m.from + 1} to #${m.from + 1 + (m.dir === 'up' ? -2 : 2)} or ${m.dir === 'up' ? 'higher' : 'lower'}` : '';
+const missionText = m => m ? `move <b>${esc(m.item)}</b> ${m.dir === 'up' ? 'up' : 'down'} from #${m.from + 1} to #${m.from + 1 + (m.dir === 'up' ? -1 : 1) * (m.n || 2)} or ${m.dir === 'up' ? 'higher' : 'lower'}` : '';
 // The herd ranking: average position of everyone except the black sheep
 function herdOf(rows, its, blk) {
   const sub = rows.filter(r => r.uid !== blk && r.order.length === its.length);
@@ -119,7 +119,7 @@ function doArgue() {
   const its = items(), gut = herdOf(gutRanks(), its, H.blk) || its.slice();
   const item = its[Math.floor(Math.random() * its.length)], from = gut.indexOf(item);
   const dir = from < 2 ? 'down' : from > 2 ? 'up' : (Math.random() < .5 ? 'up' : 'down');
-  const m = { item, dir, from };
+  const m = { item, dir, from, n: Object.keys(G.names || {}).length >= 5 ? 1 : 2 }; // one spot in bigger groups, where one fake voice moves the average less
   return hostWrite({
     [`sec/${H.blk}/m/r${G.round}`]: m,
     [`hs/${me()}/r${G.round}`]: { gut, m },
@@ -132,7 +132,7 @@ function doReveal() {
   const its = items(), gut = arr(RD.gut), m = RD.m;
   const rows = roundRanks().filter(r => r.order.length === its.length);
   const fin = herdOf(rows, its, H.blk) || gut;
-  const to = fin.indexOf(m.item), ok = m.dir === 'up' ? to <= m.from - 2 : to >= m.from + 2;
+  const to = fin.indexOf(m.item), sh = m.n || 2, ok = m.dir === 'up' ? to <= m.from - sh : to >= m.from + sh;
   const scores = { ...(H.scores || {}) }, upd = {};
   rows.forEach(r => {
     if (r.uid === H.blk) return;
@@ -262,7 +262,7 @@ function landing() {
 }
 const howTo = () => `<div class="card"><h3>How to play</h3>
     <p><b>Gut check.</b> Each round shows five things to rank, like "Pizza toppings, best to worst." Rank them honestly on your phone. Nobody sees it.</p>
-    <p><b>Argue.</b> Talk it out. What does this group really think?</p>
+    <p><b>Argue.</b> Talk it out. What does this group really think? <b>No reading out your whole ranking:</b> share opinions and make your case, but don't recite your list.</p>
     <p><b>Final rank.</b> Rank again, guessing the herd's honest gut ranking. The closer you get, the more you score.</p>
     <p><b>The black sheep</b> doesn't count toward the herd. It gets a secret mission, like dragging Pineapple from #2 down to #4, and scores if it talks the herd into it.</p>
     <p><b>Accuse.</b> After round ${MID_AFTER + 1}, the flock can accuse someone. Catch the black sheep and the game ends. There's a final vote after round ${ROUNDS}.</p>
@@ -292,6 +292,7 @@ function argueView() {
   return `<div class="grid"><div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start">
     ${promptHead()}${timerHtml()}</div>
     <p class="sub" style="margin-top:8px">Argue it out loud. What does this group honestly think?</p>
+    <p class="sub" style="margin-top:6px">No reading out your whole ranking. Share opinions, not lists.</p>
     ${staticItems()}
     <div style="margin-top:16px">${ctl}</div></div>
     <div class="stackc ctl">${roleCard() || joinCard()}${!tv && joined() && !amBlack() ? `<div class="card"><h3>Make your case</h3><p class="note">In the final ranking you score for matching the herd's honest gut ranking. Someone in here is trying to drag one item up or down.</p></div>` : ''}</div></div>`;
