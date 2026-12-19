@@ -265,7 +265,8 @@ const howTo = () => `<div class="card"><h3>How to play</h3>
     <p><b>Argue.</b> Talk it out. What does this group really think?</p>
     <p><b>Final rank.</b> Rank again, guessing the herd's honest gut ranking. The closer you get, the more you score.</p>
     <p><b>The black sheep</b> doesn't count toward the herd. It gets a secret mission, like dragging Pineapple from #2 down to #4, and scores if it talks the herd into it.</p>
-    <p><b>Accuse.</b> After round ${MID_AFTER + 1}, the flock can accuse someone. Catch the black sheep and the game ends. There's a final vote after round ${ROUNDS}.</p></div>`;
+    <p><b>Accuse.</b> After round ${MID_AFTER + 1}, the flock can accuse someone. Catch the black sheep and the game ends. There's a final vote after round ${ROUNDS}.</p>
+    <p><a href="https://iskewb.github.io/game-night/guides/herd-mind.html" target="_blank" rel="noopener">Full how-to-play guide</a></p></div>`;
 function joinCard() {
   if (tv || joined()) return '';
   const nm = ls.get('hm_name') || '';
